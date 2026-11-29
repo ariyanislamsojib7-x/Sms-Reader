@@ -2,7 +2,9 @@ package com.ariyantopup.smsreader
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.content.Intent
 import android.os.Bundle
+import android.os.Build
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,6 +14,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,14 +36,23 @@ private val Pale = Color(0xFFF2F6FF)
 class MainActivity : ComponentActivity() {
     private val askSms = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         getSharedPreferences("payment_sms", MODE_PRIVATE).edit().putBoolean("capture_enabled", granted).apply()
+        if (granted) startMonitorService() else stopMonitorService()
         recreate()
+    }
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        startMonitorServiceNow()
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val prefs = getSharedPreferences("payment_sms", MODE_PRIVATE)
+        if (prefs.getBoolean("capture_enabled", false)) startMonitorService()
         setContent {
             var enabled by remember { mutableStateOf(prefs.getBoolean("capture_enabled", false)) }
             var refresh by remember { mutableIntStateOf(0) }
+            var serverUrl by remember { mutableStateOf(prefs.getString("server_url", "https://ariyan-3.onrender.com") ?: "https://ariyan-3.onrender.com") }
+            var deviceToken by remember { mutableStateOf(prefs.getString("device_token", "") ?: "") }
+            var syncEnabled by remember { mutableStateOf(prefs.getBoolean("sync_enabled", false)) }
+            var configSaved by remember { mutableStateOf(false) }
             val rows = remember(refresh) {
                 val arr = JSONArray(prefs.getString("items", "[]"))
                 (0 until arr.length()).map { arr.getJSONObject(arr.length() - 1 - it) }
@@ -53,17 +66,33 @@ class MainActivity : ComponentActivity() {
                         Column(Modifier.fillMaxWidth().padding(18.dp)) {
                             Text("Payment SMS Detection", color = Color.White, fontSize = 18.sp)
                             Spacer(Modifier.height(8.dp))
-                            Text(if (enabled) "শুধু bKash / Nagad সম্পর্কিত নতুন SMS লোকালি সংরক্ষণ হচ্ছে" else "SMS detection বন্ধ আছে", color = Color.White)
+                            Text(if (enabled) "bKash / Nagad SMS monitoring চালু — অ্যাপের বাইরে থেকেও চলবে" else "SMS detection বন্ধ আছে", color = Color.White)
                             Spacer(Modifier.height(12.dp))
                             Button(onClick = {
                                 if (!enabled) {
                                     if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED) {
-                                        prefs.edit().putBoolean("capture_enabled", true).apply(); enabled = true
+                                        prefs.edit().putBoolean("capture_enabled", true).apply(); enabled = true; startMonitorService()
                                     } else askSms.launch(Manifest.permission.RECEIVE_SMS)
-                                } else { prefs.edit().putBoolean("capture_enabled", false).apply(); enabled = false }
+                                } else { prefs.edit().putBoolean("capture_enabled", false).apply(); enabled = false; stopMonitorService() }
                             }, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Navy)) {
                                 Text(if (enabled) "পজ করুন" else "SMS Permission দিন ও চালু করুন")
                             }
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                            Text("Website Sync Settings", color = Navy, fontSize = 17.sp)
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(value = serverUrl, onValueChange = { serverUrl = it }, label = { Text("Website HTTPS URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(value = deviceToken, onValueChange = { deviceToken = it }, label = { Text("Private Device Token") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = syncEnabled, onCheckedChange = { syncEnabled = it }); Text("শুধু শনাক্ত পেমেন্ট SMS metadata website-এ পাঠান", color = Navy, fontSize = 12.sp) }
+                            Button(onClick = {
+                                val cleanUrl = serverUrl.trim().trimEnd('/')
+                                if (!cleanUrl.startsWith("https://") || deviceToken.isBlank()) { configSaved = false }
+                                else { prefs.edit().putString("server_url", cleanUrl).putString("device_token", deviceToken.trim()).putBoolean("sync_enabled", syncEnabled).apply(); configSaved = true }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Save Sync Settings") }
+                            Text(if (configSaved) "Settings saved on this phone." else "Render-এ SMS_READER_DEVICE_TOKEN সেট করে একই Token দিন। Token কাউকে দেবেন না।", color = Color.Gray, fontSize = 11.sp)
                         }
                     }
                     Spacer(Modifier.height(18.dp))
@@ -76,10 +105,26 @@ class MainActivity : ComponentActivity() {
                         items(rows) { item -> SmsCard(item) }
                     }
                     Spacer(Modifier.height(8.dp))
-                    Text("গোপনীয়তা: SMS ফোনেই থাকে; কোনো সার্ভারে পাঠানো হয় না। SMS-এর তথ্য পেমেন্টের চূড়ান্ত প্রমাণ নয়।", color = Color.Gray, fontSize = 11.sp)
+                    Text("Background notification চালু থাকবে। নেট না থাকলে WorkManager তথ্য Queue করে পরে পাঠাবে। Force Stop করলে monitoring বন্ধ হবে। SMS নিজে পেমেন্টের চূড়ান্ত প্রমাণ নয়।", color = Color.Gray, fontSize = 11.sp)
                 }
             }
         }
+    }
+
+    private fun startMonitorService() {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else startMonitorServiceNow()
+    }
+
+    private fun startMonitorServiceNow() {
+        try {
+            ContextCompat.startForegroundService(this, Intent(this, PaymentMonitorService::class.java))
+        } catch (_: Exception) { }
+    }
+
+    private fun stopMonitorService() {
+        stopService(Intent(this, PaymentMonitorService::class.java))
     }
 }
 
@@ -95,7 +140,6 @@ class MainActivity : ComponentActivity() {
             Text("৳ ${item.optString("amount", "—")}", color = Navy, fontSize = 23.sp)
             Text("TrxID: ${item.optString("trxId").ifBlank { "শনাক্ত হয়নি" }}", color = Color.DarkGray)
             Text("From: ${item.optString("sender")}  •  $stamp", color = Color.Gray, fontSize = 11.sp)
-            Text(item.optString("body"), color = Color.DarkGray, fontSize = 12.sp, maxLines = 4)
         }
     }
 }

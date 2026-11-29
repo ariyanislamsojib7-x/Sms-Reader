@@ -1,33 +1,44 @@
-# ARIYANTOPUP SMS Reader (Android source)
+# ARIYANTOPUP SMS Reader — Android + Website Sync
 
-## বর্তমান MVP
-- Android অ্যাপের ARIYANTOPUP ব্র্যান্ডেড ড্যাশবোর্ড
-- ব্যবহারকারীর অনুমতি নিয়ে নতুন incoming SMS গ্রহণ
-- কেবল bKash/Nagad শব্দযুক্ত SMS লোকালি History-তে রাখা
-- সম্ভাব্য Amount ও TrxID বের করার প্রাথমিক pattern matching
-- সর্বোচ্চ ২০০টি ম্যাচড/রিভিউ SMS ফোনে রাখা
-- কোনো SMS বা ব্যক্তিগত মেসেজ সার্ভারে আপলোড হয় না
+## এই আপডেটে যা আছে
+- bKash/Nagad সম্পর্কিত incoming SMS থেকে শুধু Method, Amount, TrxID, Sender ও সময় লোকালি শনাক্ত করা হয়। সম্পূর্ণ SMS body সার্ভারে পাঠানো হয় না এবং নতুন History-তেও রাখা হয় না।
+- অ্যাপ চালু করে SMS monitoring ON করলে একটি ongoing foreground notification দেখায়: `ARIYANTOPUP SMS Reader is running`। Recent Apps থেকে অ্যাপ সরালেও Service চালু থাকার জন্য কনফিগার করা হয়েছে।
+- Android WorkManager ব্যবহার করে নেটওয়ার্ক না থাকলে Sync কাজ Queue-তে থাকে এবং নেটওয়ার্ক ফিরলে Retry করে।
+- ফোন Restart হলে আগে Monitoring ON করা থাকলে Boot Receiver Service আবার চালুর চেষ্টা করে। কিছু Android/XOS সংস্করণে Auto-start restriction থাকতে পারে; তখন অ্যাপ একবার খুলে চালু করতে হবে।
+- Website Backend SMS event-কে Pending Deposit অথবা Pending Diamond Order Payment-এর সঙ্গে Method + TrxID + Amount দিয়ে মিলিয়ে Admin Panel-এ Matching Result দেখায়।
+- SMS আগে এলে এবং Customer পরে Pending Payment জমা দিলেও Backend বিদ্যমান SMS Event-এর সঙ্গে পরে Match করার চেষ্টা করে।
+- Duplicate TrxID দ্বিতীয়বার নতুন Event বা Payment হিসেবে প্রসেস হয় না।
 
-## গুরুত্বপূর্ণ সীমাবদ্ধতা
-এই ZIP-এ Android Studio source project আছে; তৈরি করা signed APK নয়। Build করতে Android Studio-তে project খুলে Gradle Sync করে Build > Build APK(s) ব্যবহার করুন।
+## অত্যন্ত গুরুত্বপূর্ণ পেমেন্ট নিরাপত্তা
+SMS Match মানে শুধু তথ্যগুলো একটি Pending Payment-এর সঙ্গে মিলে গেছে। SMS sender বা message spoof করা সম্ভব; তাই SMS একা টাকা পাওয়ার নির্ভরযোগ্য/চূড়ান্ত প্রমাণ নয়। কোনো SMS Event নিজে থেকে Wallet Credit বা Order Approval করে না। Admin-কে নিজের bKash/Nagad account-এর আসল লেনদেন যাচাই করে Website-এর সংশ্লিষ্ট Pending Deposit অথবা Order Payment থেকে Approve করতে হবে।
 
-ওয়েবসাইটের বর্তমান API-তে SMS ingestion endpoint নেই। বিদ্যমান `/api/customer/deposits` গ্রাহকের নিজের লগইন টোকেন, amount, method ও trxId চায়; এটি SMS reader-এর merchant-side যাচাই API নয়। তাই এই MVP কোনো SMS-কে অর্ডার/ওয়ালেট পেমেন্ট হিসেবে auto-approve করে না এবং ওয়েবসাইটে SMS পাঠায় না। পরের ধাপে নিরাপদ Admin-authenticated endpoint, duplicate protection এবং server-side payment verification যোগ করতে হবে।
+- Add Money Approve করলে শুধু Wallet balance বাড়বে।
+- Diamond Order Payment Approve করলে শুধু সংশ্লিষ্ট Order তৈরি হবে; Wallet-এ টাকা যোগ হবে না।
+- একই TrxID একাধিকবার Credit/Approve করা যাবে না।
+- Supplier API/diamond delivery আলাদা Integration; এই SMS Reader শুধু payment matching করে।
 
-## Permission
-অ্যাপ শুধু `RECEIVE_SMS` permission চায়। অনুমতি না দিলে SMS capture হবে না। এটি Play Store-এ প্রকাশের আগে Google Play SMS permission policy যাচাই করতে হবে; প্রয়োজনে sideload/private distribution বিবেচনা করুন।
+## Android Studio থেকে APK Build
+এই ZIP-এ Source Project আছে, Signed APK নয়। Android Studio-তে `ARIYANTOPUP-SMS-Reader` ফোল্ডার Open করে Gradle Sync করুন, তারপর Build > Build APK(s) দিন। `gradle`/Android SDK ছাড়া এই source ZIP থেকে এখানে APK Build করা হয়নি।
 
-## Test
-1. নিজের পরীক্ষামূলক ডিভাইসে অ্যাপ ইনস্টল করুন।
-2. SMS detection চালু করতে permission দিন।
-3. নিজের অনুমোদিত test sender থেকে bKash/Nagad-এর sample/test notification এলে History-তে দেখুন।
-4. ভুলভাবে Amount/TrxID ধরলে parser pattern সংশোধন করুন।
+## ফোনে সেটআপ
+1. APK Install করে অ্যাপ খুলুন।
+2. SMS Permission Allow করুন। Notification Permission Allow করুন, যাতে Running notification দেখা যায়।
+3. `SMS Permission দিন ও চালু করুন` চাপুন। Running notification দেখা উচিত।
+4. Website HTTPS URL দিন: `https://ariyan-3.onrender.com`।
+5. Render Environment-এ `SMS_READER_DEVICE_TOKEN` নামে শক্তিশালী Secret সেট করুন। একই Secret অ্যাপে দিন; Secret কাউকে বা Public GitHub-এ দেবেন না।
+6. Sync checkbox চালু করে `Save Sync Settings` চাপুন।
+7. Infinix/XOS Settings-এ App Management/Auto-start বা Special App Access-এ ARIYANTOPUP SMS Reader-এর Auto-start অনুমতি দিন। Battery settings-এ Unrestricted/Don't optimize বা Allow background activity থাকলে সেটি দিন। Menu-র নাম XOS version অনুযায়ী বদলাতে পারে।
+8. Recent Apps থেকে অ্যাপ সরিয়ে, স্ক্রিন বন্ধ রেখে নিজের অনুমোদিত test payment notification দিয়ে পরীক্ষা করুন। Admin Panel → Orders & Payments → SMS Reader-এ Event দেখুন।
 
-কোনো OTP, PIN, password বা unrelated SMS অ্যাপের মাধ্যমে শেয়ার করবেন না।
+## সীমাবদ্ধতা
+- Android Settings থেকে Force Stop করলে Android অ্যাপের SMS receiver ও Service বন্ধ রাখে; অ্যাপ আবার খুলতে হবে।
+- Battery saver, OEM task killer, permission revoke, ফোন বন্ধ, SIM/network সমস্যা বা SMS permission না থাকলে capture বন্ধ/বিলম্বিত হতে পারে। 24/7 availability শতভাগ নিশ্চয়তা দেওয়া যায় না।
+- WorkManager internet না থাকলে কাজ Queue করে; Sync setting বন্ধ করলে queued sync task পাঠানো হবে না।
+- SMS parser ভুল Amount/TrxID ধরতে পারে; Admin Panel-এ actual account transaction যাচাই বাধ্যতামূলক।
+- Personal bKash/Nagad SMS integration কোনো official payment gateway/API নয়। পূর্ণ স্বয়ংক্রিয় payment confirmation চাইলে অনুমোদিত official merchant API বা payment provider প্রয়োজন।
 
-## ফোন থেকে GitHub Actions দিয়ে APK Build
-1. এই ZIP Extract করুন।
-2. GitHub-এ নতুন repository তৈরি করুন (যেমন `ARIYANTOPUP-SMS-Reader`)।
-3. ZIP-এর ভেতরের `ARIYANTOPUP-SMS-Reader` ফোল্ডারের সব ফাইল ও `.github` ফোল্ডার repository-র root-এ upload করুন। খেয়াল রাখুন `.github/workflows/android.yml` যেন ঠিক ওই path-এ থাকে।
-4. সব ফাইল `main` branch-এ commit করুন।
-5. GitHub repository > Actions খুলুন। `Build ARIYANTOPUP SMS Reader APK` workflow চলবে।
-6. সফল হলে workflow run খুলে নিচের Artifacts থেকে `ARIYANTOPUP-SMS-Reader-debug-apk` ডাউনলোড করুন।
+## Backend Deploy
+1. Website source ZIP থেকে `ariyan-main` project deploy করুন।
+2. Render Environment-এ `SMS_READER_DEVICE_TOKEN` সেট করুন এবং বিদ্যমান `FFX-PASS`, Supabase ও অন্যান্য প্রয়োজনীয় Environment Variable অক্ষত রাখুন।
+3. Deploy শেষে Admin Panel → Orders & Payments → SMS Reader-এ event এবং Matching Result দেখুন।
+4. `Pending payment matched` দেখালেও নিজের bKash/Nagad account-এ টাকা নিশ্চিত না করে Approve করবেন না। সংশ্লিষ্ট Deposit বা Order Payment table থেকে Admin Approve করুন।
