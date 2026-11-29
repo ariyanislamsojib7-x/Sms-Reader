@@ -5,9 +5,11 @@
 - অ্যাপ চালু করে SMS monitoring ON করলে একটি ongoing foreground notification দেখায়: `ARIYANTOPUP SMS Reader is running`। Recent Apps থেকে অ্যাপ সরালেও Service চালু থাকার জন্য কনফিগার করা হয়েছে।
 - Android WorkManager ব্যবহার করে নেটওয়ার্ক না থাকলে Sync কাজ Queue-তে থাকে এবং নেটওয়ার্ক ফিরলে Retry করে।
 - ফোন Restart হলে আগে Monitoring ON করা থাকলে Boot Receiver Service আবার চালুর চেষ্টা করে। কিছু Android/XOS সংস্করণে Auto-start restriction থাকতে পারে; তখন অ্যাপ একবার খুলে চালু করতে হবে।
-- Website Backend SMS event-কে Pending Deposit অথবা Pending Diamond Order Payment-এর সঙ্গে Method + TrxID + Amount দিয়ে মিলিয়ে Admin Panel-এ Matching Result দেখায়।
+- অ্যাপ কেবল incoming-money confirmation phrase-সহ SMS থেকে Method + Amount + TrxID + Sender শনাক্ত করে; Send Money/Cash Out/Refund/Failed ধরনের বার্তা বাদ দেয়।
+- Backend Sender ID-ও গ্রহণ করে এবং Render-এর `SMS_READER_ALLOWED_SENDERS`-এ exact match না হলে কোনো Auto Approval করে না।
 - SMS আগে এলে এবং Customer পরে Pending Payment জমা দিলেও Backend বিদ্যমান SMS Event-এর সঙ্গে পরে Match করার চেষ্টা করে।
 - Duplicate TrxID দ্বিতীয়বার নতুন Event বা Payment হিসেবে প্রসেস হয় না।
+- `SMS_READER_ALLOWED_SENDERS`-এ প্রকৃত bKash/Nagad sender ID/shortcode comma দিয়ে আলাদা করে দিতে হবে। ভুল বা অনুমান করা sender ID দেবেন না।
 
 ## অত্যন্ত গুরুত্বপূর্ণ পেমেন্ট নিরাপত্তা
 SMS Match মানে শুধু তথ্যগুলো একটি Pending Payment-এর সঙ্গে মিলে গেছে। SMS sender বা message spoof করা সম্ভব; তাই SMS একা টাকা পাওয়ার নির্ভরযোগ্য/চূড়ান্ত প্রমাণ নয়। কোনো SMS Event নিজে থেকে Wallet Credit বা Order Approval করে না। Admin-কে নিজের bKash/Nagad account-এর আসল লেনদেন যাচাই করে Website-এর সংশ্লিষ্ট Pending Deposit অথবা Order Payment থেকে Approve করতে হবে।
